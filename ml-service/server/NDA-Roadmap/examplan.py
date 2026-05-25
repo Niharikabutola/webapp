@@ -94,7 +94,7 @@ def generate_plan():
     # Optimize
     maths_plan = knapsack(maths_df, maths_time)
     gat_plan = knapsack(gat_df, gat_time)
-    # 🔥 Sort by highest marks first
+    # Sort by highest marks first
     maths_plan = sorted(maths_plan, key=lambda x: x["Marks_High"], reverse=True)
     gat_plan = sorted(gat_plan, key=lambda x: x["Marks_High"], reverse=True)
     return jsonify({
