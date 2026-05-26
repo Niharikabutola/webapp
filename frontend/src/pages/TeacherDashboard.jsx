@@ -76,6 +76,8 @@ function TeacherDashboard() {
     questions: []
   });
   const [isCreatingQuiz, setIsCreatingQuiz] = useState(false);
+  const [isGeneratingQuiz, setIsGeneratingQuiz] = useState(false);
+  const [aiNumQuestions, setAiNumQuestions] = useState(5);
 
   // Video upload handlers
   const handleVideoFormChange = (field, value) => {
@@ -282,6 +284,59 @@ function TeacherDashboard() {
     }));
   };
 
+  const generateQuizWithAI = async () => {
+    const topic = quizForm.title.trim();
+    if (!topic) {
+      alert('Enter quiz title / topic (example: React Hooks)');
+      return;
+    }
+    if (!quizForm.course) {
+      alert('Please select a course');
+      return;
+    }
+
+    setIsGeneratingQuiz(true);
+    try {
+      const response = await quizAPI.createQuiz({
+        title: topic,
+        course: quizForm.course,
+        timeLimit: quizForm.timeLimit,
+        passingScore: quizForm.passingScore,
+        maxAttempts: quizForm.maxAttempts,
+        status: 'published',
+        generateFromMl: true,
+        topic,
+        numQuestions: aiNumQuestions,
+        difficulty: 'medium',
+        variationKey: `${topic}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      });
+
+      if (response.success) {
+        const generated = response.data.questions || [];
+        alert(`AI generated and published quiz with ${generated.length} questions.`);
+
+        setQuizForm({
+          title: '',
+          course: '',
+          timeLimit: 30,
+          passingScore: 70,
+          maxAttempts: 3,
+          questions: [],
+        });
+
+        const quizzesResponse = await quizAPI.getTeacherQuizzes();
+        if (quizzesResponse.success) {
+          setQuizzes(quizzesResponse.data);
+        }
+      }
+    } catch (error) {
+      console.error('Error generating quiz:', error);
+      alert(`AI quiz generation failed: ${error.message}. Start ml-service on port 5001.`);
+    } finally {
+      setIsGeneratingQuiz(false);
+    }
+  };
+
   const createQuiz = async () => {
     if (!quizForm.title || !quizForm.course) {
       alert('Please fill in quiz title and select a course');
@@ -289,11 +344,10 @@ function TeacherDashboard() {
     }
 
     if (quizForm.questions.length === 0) {
-      alert('Please add at least one question');
+      alert('Please add at least one question or use AI Generate');
       return;
     }
 
-    // Validate questions
     const invalidQuestions = quizForm.questions.filter(q => !q.question || q.question.trim() === '');
     if (invalidQuestions.length > 0) {
       alert('Please fill in all question texts');
@@ -302,7 +356,23 @@ function TeacherDashboard() {
 
     setIsCreatingQuiz(true);
     try {
-      const response = await quizAPI.createQuiz(quizForm);
+      const payload = {
+        title: quizForm.title,
+        course: quizForm.course,
+        timeLimit: quizForm.timeLimit,
+        passingScore: quizForm.passingScore,
+        maxAttempts: quizForm.maxAttempts,
+        status: 'published',
+        questions: quizForm.questions.map((q) => ({
+          question: q.question,
+          type: q.type || 'multiple-choice',
+          options: q.options,
+          correctAnswer: q.correctAnswer,
+          points: q.points || 1
+        }))
+      };
+
+      const response = await quizAPI.createQuiz(payload);
       
       if (response.success) {
         alert('Quiz created successfully!');
@@ -342,6 +412,20 @@ function TeacherDashboard() {
   const [courses, setCourses] = useState([]);
   const [quizzes, setQuizzes] = useState([]);
   const [videos, setVideos] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [teacherAnalytics, setTeacherAnalytics] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+
+  const formatLastActive = (date) => {
+    if (!date) return 'No activity yet';
+    const diffMs = Date.now() - new Date(date).getTime();
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 60) return `${Math.max(mins, 1)} min ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} hour${hrs > 1 ? 's' : ''} ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days} day${days > 1 ? 's' : ''} ago`;
+  };
 
   // Load dashboard data on component mount
   useEffect(() => {
@@ -356,6 +440,15 @@ function TeacherDashboard() {
     
     loadDashboardData();
   }, [navigate]);
+
+  useEffect(() => {
+    if (activeTab === 'Students') {
+      loadStudents();
+    }
+    if (activeTab === 'Analytics') {
+      loadTeacherAnalytics();
+    }
+  }, [activeTab]);
 
   // Close video settings when clicking outside
   useEffect(() => {
@@ -411,8 +504,52 @@ function TeacherDashboard() {
       if (videosResponse.success) {
         setVideos(videosResponse.data);
       }
+
+      // Load students
+      const studentsResponse = await dashboardAPI.getTeacherStudents();
+      if (studentsResponse.success) {
+        setStudents(studentsResponse.data);
+      }
+
+      await loadTeacherAnalytics();
     } catch (error) {
       console.error('Error loading dashboard data:', error);
+    }
+  };
+
+  const loadTeacherAnalytics = async () => {
+    try {
+      setAnalyticsLoading(true);
+      const response = await dashboardAPI.getTeacherAnalytics();
+      if (response.success) {
+        setTeacherAnalytics(response.data);
+      }
+    } catch (error) {
+      console.error('Error loading teacher analytics:', error);
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  };
+
+  const loadStudents = async () => {
+    try {
+      const [studentsResponse, statsResponse] = await Promise.all([
+        dashboardAPI.getTeacherStudents({ limit: 500 }),
+        dashboardAPI.getTeacherStats(),
+      ]);
+      if (studentsResponse.success) {
+        setStudents(studentsResponse.data);
+      }
+      if (statsResponse.success) {
+        setStats([
+          { label: "Courses Created", value: statsResponse.data.coursesCreated.toString(), icon: <BookOpen size={20}/>, color: "bg-teal-50 text-teal-600" },
+          { label: "Total Students", value: statsResponse.data.totalStudents.toString(), icon: <Users size={20}/>, color: "bg-orange-50 text-orange-600" },
+          { label: "Videos Uploaded", value: statsResponse.data.videosUploaded.toString(), icon: <Video size={20}/>, color: "bg-blue-50 text-blue-600" },
+          { label: "Avg Quiz Score", value: statsResponse.data.avgQuizScore, icon: <TrendingUp size={20}/>, color: "bg-green-50 text-green-600" },
+        ]);
+      }
+    } catch (error) {
+      console.error('Error loading students:', error);
     }
   };
 
@@ -446,11 +583,29 @@ function TeacherDashboard() {
 
   const handleThumbnailUpload = (e) => {
     const file = e.target.files[0];
-    if (file) {
-      // For now, just store the file name. In production, you'd upload to a cloud service
-      handleCourseFormChange('thumbnail', file.name);
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      alert('Please upload an image file (JPG, PNG, etc.)');
+      return;
     }
+
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Image must be 2MB or smaller');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      handleCourseFormChange('thumbnail', reader.result);
+    };
+    reader.onerror = () => alert('Could not read image file');
+    reader.readAsDataURL(file);
   };
+
+  const isDisplayableImage = (value) =>
+    typeof value === 'string' &&
+    (value.startsWith('data:image/') || value.startsWith('http://') || value.startsWith('https://'));
 
   const createCourse = async (publish = false) => {
     if (!courseForm.title || !courseForm.description || !courseForm.category) {
@@ -536,6 +691,7 @@ function TeacherDashboard() {
           <SidebarButton active={activeTab === "CreateCourse"} onClick={() => setActiveTab("CreateCourse")} icon={<Plus size={20}/>} label="Create Course" />
           <SidebarButton active={activeTab === "Videos"} onClick={() => setActiveTab("Videos")} icon={<Video size={20}/>} label="Video Library" />
           <SidebarButton active={activeTab === "Quizzes"} onClick={() => setActiveTab("Quizzes")} icon={<CheckSquare size={20}/>} label="Quizzes" />
+          <SidebarButton active={activeTab === "Students"} onClick={() => { setActiveTab("Students"); loadStudents(); }} icon={<Users size={20}/>} label="Students" />
           <SidebarButton active={activeTab === "Analytics"} onClick={() => setActiveTab("Analytics")} icon={<BarChart3 size={20}/>} label="Analytics" />
         </nav>
 
@@ -698,8 +854,15 @@ function TeacherDashboard() {
                       <Upload size={40} className="mb-4 text-gray-300" />
                       <p className="font-bold text-gray-600">Click to upload or drag & drop</p>
                       <p className="text-xs mt-1 text-gray-400 font-medium">PNG, JPG up to 5MB</p>
-                      {courseForm.thumbnail && (
-                        <p className="text-sm text-teal-600 mt-2">Selected: {courseForm.thumbnail}</p>
+                      {courseForm.thumbnail && isDisplayableImage(courseForm.thumbnail) && (
+                        <img
+                          src={courseForm.thumbnail}
+                          alt="Course thumbnail preview"
+                          className="mt-4 max-h-40 rounded-lg border border-gray-200 object-cover"
+                        />
+                      )}
+                      {courseForm.thumbnail && !isDisplayableImage(courseForm.thumbnail) && (
+                        <p className="text-sm text-orange-600 mt-2">Re-upload image (old file name only)</p>
                       )}
                     </label>
                   </div>
@@ -1076,98 +1239,33 @@ function TeacherDashboard() {
                   </div>
                 </div>
 
-                <div className="border-t border-gray-200 pt-6">
-                  <h4 className="font-bold text-gray-800 mb-4">Questions</h4>
-                  
-                  <div className="space-y-4 mb-6">
-                    {quizForm.questions.length === 0 ? (
-                      <div className="text-center py-8 text-gray-400 italic">
-                        No questions added yet. Click "Add Question" to get started.
-                      </div>
-                    ) : (
-                      quizForm.questions.map((question, index) => (
-                        <div key={question.id} className="p-4 bg-gray-50 rounded-xl border border-gray-200">
-                          <div className="flex justify-between items-start mb-3">
-                            <input 
-                              type="text" 
-                              placeholder={`Question ${index + 1}: What is...?`}
-                              value={question.question}
-                              onChange={(e) => updateQuestion(question.id, 'question', e.target.value)}
-                              className="flex-1 px-3 py-2 rounded-lg border focus:ring-2 focus:ring-teal-500 outline-none mr-3"
-                            />
-                            <select 
-                              value={question.type}
-                              onChange={(e) => updateQuestion(question.id, 'type', e.target.value)}
-                              className="px-3 py-2 rounded-lg border bg-white focus:ring-2 focus:ring-teal-500 outline-none mr-3"
-                            >
-                              <option value="multiple-choice">Multiple Choice</option>
-                              <option value="true-false">True/False</option>
-                              <option value="short-answer">Short Answer</option>
-                            </select>
-                            <button 
-                              onClick={() => removeQuestion(question.id)}
-                              className="text-red-400 hover:text-red-600 transition"
-                            >
-                              <Trash2 size={18} />
-                            </button>
-                          </div>
-                          {question.type === 'multiple-choice' && (
-                            <div className="space-y-2 ml-4">
-                              {question.options.map((option, optIndex) => (
-                                <input 
-                                  key={optIndex}
-                                  type="text" 
-                                  placeholder={`Option ${String.fromCharCode(65 + optIndex)}`}
-                                  value={option}
-                                  onChange={(e) => {
-                                    const newOptions = [...question.options];
-                                    newOptions[optIndex] = e.target.value;
-                                    updateQuestion(question.id, 'options', newOptions);
-                                  }}
-                                  className="w-full px-3 py-2 rounded-lg border focus:ring-2 focus:ring-teal-500 outline-none" 
-                                />
-                              ))}
-                              <div className="mt-2">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">Correct Answer:</label>
-                                <select 
-                                  value={question.correctAnswer}
-                                  onChange={(e) => updateQuestion(question.id, 'correctAnswer', parseInt(e.target.value))}
-                                  className="px-3 py-2 rounded-lg border bg-white focus:ring-2 focus:ring-teal-500 outline-none"
-                                >
-                                  {question.options.map((option, optIndex) => (
-                                    <option key={optIndex} value={optIndex}>
-                                      {String.fromCharCode(65 + optIndex)}: {option || 'Option ' + String.fromCharCode(65 + optIndex)}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    )}
+                <div className="mb-6 p-5 bg-teal-50 rounded-xl border border-teal-100">
+                  <h4 className="font-bold text-gray-800 mb-2">AI Quiz Generator</h4>
+                  <p className="text-sm text-gray-600 mb-4">
+                    Enter topic in Quiz Title (example: React Hooks), select course, then click Generate Quiz.
+                    AI will create all questions and options automatically.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <select
+                      value={aiNumQuestions}
+                      onChange={(e) => setAiNumQuestions(parseInt(e.target.value, 10))}
+                      className="px-4 py-3 rounded-xl border bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                    >
+                      {[3, 5, 8, 10].map((n) => (
+                        <option key={n} value={n}>{n} questions</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={generateQuizWithAI}
+                      disabled={isGeneratingQuiz}
+                      className="md:col-span-2 px-6 py-3 bg-[#1b9a96] text-white font-bold rounded-xl hover:bg-teal-700 disabled:opacity-50"
+                    >
+                      {isGeneratingQuiz ? 'Generating Quiz with AI...' : 'Generate Quiz with AI'}
+                    </button>
                   </div>
-
-                  <button 
-                    onClick={addQuestion}
-                    className="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-500 hover:border-teal-500 hover:text-teal-600 transition font-medium"
-                  >
-                    + Add Question
-                  </button>
                 </div>
 
-                <div className="flex gap-4 mt-6">
-                  <button 
-                    onClick={createQuiz}
-                    disabled={isCreatingQuiz}
-                    className="flex-1 py-3 bg-[#1b9a96] text-white font-bold rounded-xl shadow-lg hover:bg-teal-700 transition disabled:opacity-50"
-                  >
-                    {isCreatingQuiz ? 'Creating...' : 'Create Quiz'}
-                  </button>
-                  <button className="px-10 py-3 bg-white border border-gray-200 text-gray-700 font-bold rounded-xl hover:bg-gray-50 transition">
-                    Save as Draft
-                  </button>
-                </div>
               </div>
 
               <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm">
@@ -1204,24 +1302,114 @@ function TeacherDashboard() {
               </div>
             </div>
           )}
-          {/* 5. ANALYTICS VIEW */}
-          {activeTab === "Analytics" && (
+          {/* 5. STUDENTS VIEW */}
+          {activeTab === "Students" && (
             <div className="text-left animate-in fade-in duration-300">
               <header className="mb-8">
-                <h1 className="text-3xl font-bold text-gray-900">Teacher Analytics</h1>
-                <p className="text-gray-500 mt-1">Track student progress and course performance.</p>
+                <h1 className="text-3xl font-bold text-gray-900">My Students</h1>
+                <p className="text-gray-500 mt-1">View and track student progress across your courses.</p>
               </header>
 
+              {students.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <Users className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+                  <p className="text-lg font-medium">No students enrolled yet</p>
+                  <p className="text-sm mt-1">Students will appear here when they enroll in your courses</p>
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead className="bg-gray-50 border-b border-gray-200">
+                        <tr>
+                          <th className="text-left px-6 py-4 text-sm font-bold text-gray-700">Student Name</th>
+                          <th className="text-left px-6 py-4 text-sm font-bold text-gray-700">Email</th>
+                          <th className="text-left px-6 py-4 text-sm font-bold text-gray-700">Enrolled Courses</th>
+                          <th className="text-left px-6 py-4 text-sm font-bold text-gray-700">Avg Quiz Score</th>
+                          <th className="text-left px-6 py-4 text-sm font-bold text-gray-700">Courses</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {students.map((student) => (
+                          <tr key={student._id} className="border-b border-gray-100 hover:bg-gray-50 transition">
+                            <td className="px-6 py-4">
+                              <div className="flex items-center">
+                                <div className="w-10 h-10 bg-teal-100 rounded-full flex items-center justify-center text-teal-600 font-bold mr-3">
+                                  {student.name?.charAt(0) || 'S'}
+                                </div>
+                                <span className="font-medium text-gray-900">{student.name}</span>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 text-sm text-gray-500">{student.email}</td>
+                            <td className="px-6 py-4">
+                              <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-sm font-medium">
+                                {student.enrolledCourses || 0}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4">
+                              <div className="flex items-center">
+                                <div className="w-24 bg-gray-200 rounded-full h-2 mr-3">
+                                  <div 
+                                    className="bg-teal-500 h-2 rounded-full" 
+                                    style={{ width: `${student.avgQuizScore || 0}%` }}
+                                  ></div>
+                                </div>
+                                <span className="text-sm font-medium text-gray-700">{student.avgQuizScore || 0}%</span>
+                              </div>
+                            </td>
+                            <td className="px-6 py-4">
+                              <div className="flex flex-wrap gap-2">
+                                {student.courses?.map((course, idx) => (
+                                  <span 
+                                    key={idx} 
+                                    className="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs"
+                                    title={`${course.courseTitle}: ${course.progress}%`}
+                                  >
+                                    {course.courseTitle}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {/* 6. ANALYTICS VIEW */}
+          {activeTab === "Analytics" && (
+            <div className="text-left animate-in fade-in duration-300">
+              <header className="mb-8 flex items-center justify-between">
+                <div>
+                  <h1 className="text-3xl font-bold text-gray-900">Teacher Analytics</h1>
+                  <p className="text-gray-500 mt-1">Live data from student quiz attempts and course enrollment.</p>
+                </div>
+                <button
+                  onClick={loadTeacherAnalytics}
+                  disabled={analyticsLoading}
+                  className="px-4 py-2 bg-teal-500 text-white rounded-lg text-sm font-semibold hover:bg-teal-600 disabled:opacity-50"
+                >
+                  {analyticsLoading ? 'Refreshing...' : 'Refresh'}
+                </button>
+              </header>
+
+              {analyticsLoading && !teacherAnalytics ? (
+                <p className="text-gray-500">Loading analytics...</p>
+              ) : (
+                <>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
                 <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-gray-700">Total Revenue</h3>
+                    <h3 className="font-bold text-gray-700">Total Students</h3>
                     <div className="w-10 h-10 bg-green-50 text-green-600 rounded-lg flex items-center justify-center">
-                      <TrendingUp size={20}/>
+                      <Users size={20}/>
                     </div>
                   </div>
-                  <p className="text-2xl font-bold text-gray-900">$12,450</p>
-                  <p className="text-sm text-green-600 mt-2">+12% from last month</p>
+                  <p className="text-2xl font-bold text-gray-900">{teacherAnalytics?.summary?.totalStudents ?? 0}</p>
+                  <p className="text-sm text-gray-500 mt-2">Enrolled in your courses</p>
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
@@ -1231,19 +1419,19 @@ function TeacherDashboard() {
                       <BarChart3 size={20}/>
                     </div>
                   </div>
-                  <p className="text-2xl font-bold text-gray-900">78%</p>
-                  <p className="text-sm text-blue-600 mt-2">+5% improvement</p>
+                  <p className="text-2xl font-bold text-gray-900">{teacherAnalytics?.summary?.completionRate ?? 0}%</p>
+                  <p className="text-sm text-gray-500 mt-2">Average course progress</p>
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-bold text-gray-700">Active Students</h3>
+                    <h3 className="font-bold text-gray-700">Active Courses</h3>
                     <div className="w-10 h-10 bg-orange-50 text-orange-600 rounded-lg flex items-center justify-center">
-                      <Users size={20}/>
+                      <BookOpen size={20}/>
                     </div>
                   </div>
-                  <p className="text-2xl font-bold text-gray-900">234</p>
-                  <p className="text-sm text-orange-600 mt-2">18 new this week</p>
+                  <p className="text-2xl font-bold text-gray-900">{teacherAnalytics?.summary?.totalCourses ?? 0}</p>
+                  <p className="text-sm text-gray-500 mt-2">Courses you created</p>
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
@@ -1253,8 +1441,8 @@ function TeacherDashboard() {
                       <CheckSquare size={20}/>
                     </div>
                   </div>
-                  <p className="text-2xl font-bold text-gray-900">82%</p>
-                  <p className="text-sm text-purple-600 mt-2">+3% increase</p>
+                  <p className="text-2xl font-bold text-gray-900">{teacherAnalytics?.summary?.avgScore ?? 0}%</p>
+                  <p className="text-sm text-gray-500 mt-2">Across all quiz attempts</p>
                 </div>
               </div>
 
@@ -1262,12 +1450,11 @@ function TeacherDashboard() {
                 <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm">
                   <h3 className="text-lg font-bold text-gray-900 mb-6">Course Performance</h3>
                   <div className="space-y-4">
-                    {[
-                      { name: "Web Development 101", students: 89, completion: 85, avgScore: 78 },
-                      { name: "Data Science Basics", students: 67, completion: 72, avgScore: 82 },
-                      { name: "AI & Machine Learning", students: 45, completion: 68, avgScore: 75 }
-                    ].map((course, index) => (
-                      <div key={index} className="border-b border-gray-100 pb-4 last:border-0">
+                    {(teacherAnalytics?.coursePerformance?.length > 0
+                      ? teacherAnalytics.coursePerformance
+                      : [{ name: 'No courses yet', students: 0, completion: 0, avgScore: 0 }]
+                    ).map((course, index) => (
+                      <div key={course.courseId || index} className="border-b border-gray-100 pb-4 last:border-0">
                         <div className="flex justify-between items-center mb-2">
                           <h4 className="font-bold text-gray-800">{course.name}</h4>
                           <span className="text-sm text-gray-500">{course.students} students</span>
@@ -1306,24 +1493,22 @@ function TeacherDashboard() {
                 <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm">
                   <h3 className="text-lg font-bold text-gray-900 mb-6">Student Progress</h3>
                   <div className="space-y-4">
-                    {[
-                      { name: "Alice Johnson", email: "alice@example.com", progress: 92, lastActive: "2 hours ago" },
-                      { name: "Bob Smith", email: "bob@example.com", progress: 78, lastActive: "1 day ago" },
-                      { name: "Carol White", email: "carol@example.com", progress: 65, lastActive: "3 days ago" },
-                      { name: "David Brown", email: "david@example.com", progress: 88, lastActive: "5 hours ago" }
-                    ].map((student, index) => (
-                      <div key={index} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
+                    {(teacherAnalytics?.studentProgress?.length > 0
+                      ? teacherAnalytics.studentProgress
+                      : [{ name: 'No students yet', email: '', progress: 0, avgScore: 0, lastActive: null }]
+                    ).map((student, index) => (
+                      <div key={`${student.email}-${index}`} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
                         <div className="flex-1">
                           <h4 className="font-bold text-gray-800">{student.name}</h4>
                           <p className="text-sm text-gray-500">{student.email}</p>
                         </div>
                         <div className="text-center mr-4">
-                          <p className="text-sm text-gray-600">Progress</p>
-                          <p className="font-bold text-gray-900">{student.progress}%</p>
+                          <p className="text-sm text-gray-600">Avg Score</p>
+                          <p className="font-bold text-gray-900">{student.avgScore ?? student.progress}%</p>
                         </div>
                         <div className="text-right">
                           <p className="text-xs text-gray-500">Last active</p>
-                          <p className="text-sm text-gray-700">{student.lastActive}</p>
+                          <p className="text-sm text-gray-700">{formatLastActive(student.lastActive)}</p>
                         </div>
                       </div>
                     ))}
@@ -1336,27 +1521,29 @@ function TeacherDashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div className="text-center">
                     <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                      <span className="text-2xl font-bold text-green-700">85%</span>
+                      <span className="text-2xl font-bold text-green-700">{teacherAnalytics?.quizSummary?.avgScore ?? 0}%</span>
                     </div>
                     <h4 className="font-bold text-gray-800">Average Score</h4>
                     <p className="text-sm text-gray-500">Across all quizzes</p>
                   </div>
                   <div className="text-center">
                     <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                      <span className="text-2xl font-bold text-blue-700">92%</span>
+                      <span className="text-2xl font-bold text-blue-700">{teacherAnalytics?.quizSummary?.passRate ?? 0}%</span>
                     </div>
                     <h4 className="font-bold text-gray-800">Pass Rate</h4>
-                    <p className="text-sm text-gray-500">Students passing quizzes</p>
+                    <p className="text-sm text-gray-500">Attempts scoring 70% or higher</p>
                   </div>
                   <div className="text-center">
                     <div className="w-20 h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-3">
-                      <span className="text-2xl font-bold text-orange-700">2.3</span>
+                      <span className="text-2xl font-bold text-orange-700">{teacherAnalytics?.quizSummary?.avgAttempts ?? 0}</span>
                     </div>
                     <h4 className="font-bold text-gray-800">Avg Attempts</h4>
-                    <p className="text-sm text-gray-500">Attempts per quiz</p>
+                    <p className="text-sm text-gray-500">Per enrolled student</p>
                   </div>
                 </div>
               </div>
+                </>
+              )}
             </div>
           )}
 

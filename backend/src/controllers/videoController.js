@@ -1,6 +1,18 @@
 const Video = require('../models/Video');
 const Course = require('../models/Course');
 
+const getYoutubeVideoId = (url = '') => {
+    const match = String(url).match(
+        /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=))([^#&?]{11})/
+    );
+    return match ? match[1] : null;
+};
+
+const getYoutubeThumbnail = (url = '') => {
+    const videoId = getYoutubeVideoId(url);
+    return videoId ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg` : null;
+};
+
 const uploadVideo = async (req, res) => {
     try {
         const { title, description, courseId, duration } = req.body;
@@ -26,7 +38,10 @@ const uploadVideo = async (req, res) => {
             title,
             description,
             videoUrl: req.body.videoUrl || `https://example.com/videos/${title.replace(/\s+/g, '-').toLowerCase()}.mp4`,
-            thumbnailUrl: req.body.thumbnailUrl || `https://via.placeholder.com/640x360?text=${encodeURIComponent(title)}`,
+            thumbnailUrl:
+                req.body.thumbnailUrl ||
+                getYoutubeThumbnail(req.body.videoUrl) ||
+                `https://via.placeholder.com/640x360?text=${encodeURIComponent(title)}`,
             duration: duration || '10:00',
             course: courseId,
             uploadedBy: req.user.id,
@@ -146,6 +161,14 @@ const updateVideo = async (req, res) => {
         }
 
         Object.assign(video, req.body);
+
+        if (req.body.videoUrl) {
+            const youtubeThumb = getYoutubeThumbnail(req.body.videoUrl);
+            if (youtubeThumb) {
+                video.thumbnailUrl = youtubeThumb;
+            }
+        }
+
         await video.save();
 
         await video.populate('course', 'title');
@@ -212,11 +235,51 @@ const getTeacherVideos = async (req, res) => {
     }
 };
 
+const getStudentVideos = async (req, res) => {
+    try {
+        const { page = 1, limit = 10, search, courseId } = req.query;
+        const query = { status: 'ready' };
+
+        if (search) {
+            query.title = { $regex: search, $options: 'i' };
+        }
+        if (courseId) {
+            query.course = courseId;
+        }
+
+        const videos = await Video.find(query)
+            .populate('course', 'title category')
+            .populate('uploadedBy', 'name email')
+            .limit(limit * 1)
+            .skip((page - 1) * limit)
+            .sort({ createdAt: -1 });
+
+        const total = await Video.countDocuments(query);
+
+        res.json({
+            success: true,
+            data: videos,
+            pagination: {
+                page: parseInt(page),
+                limit: parseInt(limit),
+                total,
+                pages: Math.ceil(total / limit)
+            }
+        });
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
 module.exports = {
     uploadVideo,
     getVideos,
     getVideoById,
     updateVideo,
     deleteVideo,
-    getTeacherVideos
+    getTeacherVideos,
+    getStudentVideos
 };

@@ -14,13 +14,12 @@ const registerUser = async (req, res) => {
 
         // Check if the user forgot to fill in a field
         if (!name || !email || !password) {
-            return res.status(400).json({ message: 'Please add all fields' });
+            return res.status(400).json({ success: false, message: 'Please add all fields' });
         }
 
-        // Check if the user already exists in the database
-        const userExists = await User.findOne({ email });
+        const userExists = await User.findOne({ email: email.toLowerCase().trim() });
         if (userExists) {
-            return res.status(400).json({ message: 'User already exists' });
+            return res.status(400).json({ success: false, message: 'User already exists' });
         }
 
         // encrypt the password (hash)
@@ -29,15 +28,15 @@ const registerUser = async (req, res) => {
 
         // Create new user in MongoDB
         const user = await User.create({
-            name,
-            email,
+            name: name.trim(),
+            email: email.toLowerCase().trim(),
             password: hashedPassword,
-            role: role || 'student', 
+            role: role || 'student',
         });
 
-        // Send back a success message with new Token
         if (user) {
             res.status(201).json({
+                success: true,
                 _id: user.id,
                 name: user.name,
                 email: user.email,
@@ -45,10 +44,10 @@ const registerUser = async (req, res) => {
                 token: generateToken(user._id),
             });
         } else {
-            res.status(400).json({ message: 'Invalid user data' });
+            res.status(400).json({ success: false, message: 'Invalid user data' });
         }
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ success: false, message: error.message });
     }
 };
 
@@ -57,12 +56,15 @@ const loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        // Find the user by their email
-        const user = await User.findOne({ email });
+        if (!email || !password) {
+            return res.status(400).json({ success: false, message: 'Email and password are required' });
+        }
 
-        // Check if user exists AND if the password matches the hashed password
+        const user = await User.findOne({ email: email.toLowerCase().trim() });
+
         if (user && (await bcrypt.compare(password, user.password))) {
             res.json({
+                success: true,
                 _id: user.id,
                 name: user.name,
                 email: user.email,
@@ -70,10 +72,10 @@ const loginUser = async (req, res) => {
                 token: generateToken(user._id),
             });
         } else {
-            res.status(401).json({ message: 'Invalid credentials' });
+            res.status(401).json({ success: false, message: 'Invalid email or password' });
         }
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ success: false, message: error.message });
     }
 };
 

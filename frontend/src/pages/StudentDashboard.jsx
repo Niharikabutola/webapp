@@ -1,88 +1,193 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { 
   LayoutDashboard, BookOpen, CheckSquare, Calendar, BarChart3, 
-  LogOut, Users, Clock, Star, Search, CheckCircle, ArrowRight,
-  Sparkles, Plus, TrendingUp, Book, Award, X 
+  LogOut, Users, Clock, Search, CheckCircle, ArrowRight,
+  TrendingUp, Book, Award, X, PlayCircle 
 } from "lucide-react";
+import { videoAPI, quizAPI, dashboardAPI, courseAPI, plannerAPI } from "../services/api";
+import QuizPlayer from "../components/QuizPlayer";
 
 function StudentDashboard() {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("Dashboard");
+  const [teacherVideos, setTeacherVideos] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);
+  const [studentStats, setStudentStats] = useState({
+    coursesEnrolled: 0,
+    quizzesTaken: 0,
+    avgScore: "0%",
+    studyHours: 0
+  });
+  const [activeQuizId, setActiveQuizId] = useState(null);
+  const [playingVideo, setPlayingVideo] = useState(null);
   
-  // --- NEW STATES FOR SEARCH AND MODAL ---
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [newSession, setNewSession] = useState({ title: "", time: "", dur: "1h" });
+  const [courseSearch, setCourseSearch] = useState("");
+  const [plannerInput, setPlannerInput] = useState({ exam: "GATE", days: 30, hours: 3 });
+  const [plannerResult, setPlannerResult] = useState(null);
+  const [plannerLoading, setPlannerLoading] = useState(false);
+  const [plannerError, setPlannerError] = useState("");
+  const [progressData, setProgressData] = useState(null);
+  const [progressLoading, setProgressLoading] = useState(false);
+  const [enrolledIds, setEnrolledIds] = useState(new Set());
+  const [enrollingId, setEnrollingId] = useState(null);
+  const [courseFilter, setCourseFilter] = useState('all');
 
-  // Mock Data for Browse Courses
-  const browseCourses = [
-    { id: 1, title: "Introduction to Machine Learning", teacher: "Dr. Smith", tag: "AI & ML", students: 234, hours: "12h", rating: 4.8, icon: "🤖" },
-    { id: 2, title: "Web Development with React", teacher: "Prof. Johnson", tag: "Web Dev", students: 312, hours: "18h", rating: 4.6, icon: "⚛️" },
-    { id: 3, title: "Data Structures & Algorithms", teacher: "Dr. Lee", tag: "Programming", students: 189, hours: "20h", rating: 4.9, icon: "🧩" },
-    { id: 4, title: "Python for Data Science", teacher: "Prof. Garcia", tag: "Data Science", students: 276, hours: "15h", rating: 4.7, icon: "🐍" },
-    { id: 5, title: "UI/UX Design Fundamentals", teacher: "Ms. Chen", tag: "Design", students: 145, hours: "10h", rating: 4.5, icon: "🎨" },
-    { id: 6, title: "Neural Networks Deep Dive", teacher: "Dr. Smith", tag: "AI & ML", students: 98, hours: "14h", rating: 4.8, icon: "🧠" },
-    { id: 7, title: "Advanced JavaScript", teacher: "Prof. Johnson", tag: "Programming", students: 201, hours: "16h", rating: 4.4, icon: "✨" },
-    { id: 8, title: "Statistics & Probability", teacher: "Dr. Patel", tag: "Mathematics", students: 167, hours: "11h", rating: 4.3, icon: "📊" },
-  ];
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    if (!token || user.role !== 'student') {
+      navigate('/login');
+      return;
+    }
+    loadStudentData();
+  }, [navigate]);
 
-  // --- SEARCH LOGIC ---
-  const filteredCourses = browseCourses.filter(course => 
-    course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    course.tag.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  // Mock Data for Quizzes
-  const quizData = [
-    { id: 1, title: "React Fundamentals", tag: "Web Dev", questions: 10, time: "15 min", score: "85%", completed: true },
-    { id: 2, title: "Python Basics", tag: "Programming", questions: 8, time: "12 min", score: "72%", completed: true },
-    { id: 3, title: "Data Structures", tag: "CS", questions: 12, time: "20 min", completed: false },
-    { id: 4, title: "Neural Networks Intro", tag: "AI & ML", questions: 10, time: "18 min", completed: false },
-    { id: 5, title: "Statistics 101", tag: "Mathematics", questions: 15, time: "25 min", completed: false },
-  ];
-
-  // --- PLANNER DATA MOVED TO STATE ---
-  const [plannerData, setPlannerData] = useState([
-    { day: "Monday", sessions: [{ title: "Machine Learning", time: "09:00", dur: "2h", color: "bg-teal-50 border-teal-100 text-teal-700" }, { title: "Data Structures", time: "14:00", dur: "1.5h", color: "bg-orange-50 border-orange-100 text-orange-700" }] },
-    { day: "Tuesday", sessions: [{ title: "React Development", time: "10:00", dur: "2h", color: "bg-blue-50 border-blue-100 text-blue-700" }] },
-    { day: "Wednesday", sessions: [{ title: "Statistics", time: "16:00", dur: "1h", color: "bg-green-50 border-green-100 text-green-700" }] },
-    { day: "Thursday", sessions: [{ title: "Python Practice", time: "11:00", dur: "1.5h", color: "bg-purple-50 border-purple-100 text-purple-700" }] },
-    { day: "Friday", sessions: [{ title: "Neural Networks", time: "09:00", dur: "2h", color: "bg-yellow-50 border-yellow-100 text-yellow-700" }] },
-    { day: "Saturday", sessions: [] },
-    { day: "Sunday", sessions: [] },
-  ]);
-
-  // --- ADD SESSION LOGIC ---
-  const handleAddSession = (e) => {
-    e.preventDefault();
-    const updatedPlanner = [...plannerData];
-    updatedPlanner[0].sessions.push({
-      ...newSession,
-      color: "bg-pink-50 border-pink-100 text-pink-700"
-    });
-    setPlannerData(updatedPlanner);
-    setIsModalOpen(false);
-    setNewSession({ title: "", time: "", dur: "1h" });
+  const loadStudentData = async () => {
+    await Promise.all([
+      loadTeacherVideos(),
+      loadQuizzes(),
+      loadStudentStats(),
+      loadCourses(),
+      loadStudentProgress(),
+    ]);
   };
 
-  // Mock Data for Progress
-  const courseProgress = [
-    { name: "Machine Learning", grade: "A-", percent: 72 },
-    { name: "Web Development", grade: "A+", percent: 95 },
-    { name: "Data Structures", grade: "B+", percent: 58 },
-    { name: "Python for DS", grade: "B", percent: 40 },
-    { name: "UI/UX Design", grade: "A", percent: 85 },
+  const loadStudentProgress = async () => {
+    try {
+      setProgressLoading(true);
+      const response = await dashboardAPI.getStudentProgress();
+      if (response.success) {
+        setProgressData(response.data);
+      }
+    } catch (error) {
+      console.error('Error loading student progress:', error);
+    } finally {
+      setProgressLoading(false);
+    }
+  };
+
+  const loadCourses = async () => {
+    try {
+      const response = await courseAPI.getCourses({ limit: 100 });
+      if (response.success) {
+        const list = response.data || [];
+        setCourses(list);
+        setEnrolledIds(
+          new Set(list.filter((c) => c.isEnrolled).map((c) => c._id))
+        );
+      }
+    } catch (error) {
+      console.error("Error loading courses:", error);
+    }
+  };
+
+  const handleEnroll = async (courseId) => {
+    try {
+      setEnrollingId(courseId);
+      const response = await courseAPI.enrollInCourse(courseId);
+      if (response.success) {
+        setEnrolledIds((prev) => new Set([...prev, courseId]));
+        setCourses((prev) =>
+          prev.map((c) => (c._id === courseId ? { ...c, isEnrolled: true } : c))
+        );
+        await Promise.all([loadStudentStats(), loadStudentProgress(), loadQuizzes()]);
+      }
+    } catch (error) {
+      alert(error.message || 'Could not enroll in course');
+    } finally {
+      setEnrollingId(null);
+    }
+  };
+
+  const loadTeacherVideos = async () => {
+    try {
+      const response = await videoAPI.getStudentVideos();
+      if (response.success) {
+        setTeacherVideos(response.data);
+      }
+    } catch (error) {
+      console.error('Error loading teacher videos:', error);
+    }
+  };
+
+  const loadQuizzes = async () => {
+    try {
+      const response = await quizAPI.getStudentQuizzes();
+      if (response.success) {
+        setQuizzes(response.data);
+      }
+    } catch (error) {
+      console.error('Error loading quizzes:', error);
+    }
+  };
+
+  const loadStudentStats = async () => {
+    try {
+      const response = await dashboardAPI.getStudentStats();
+      if (response.success) {
+        setStudentStats(response.data);
+      }
+    } catch (error) {
+      console.error('Error loading student stats:', error);
+    }
+  };
+
+  const isDisplayableImage = (value) =>
+    typeof value === 'string' &&
+    (value.startsWith('data:image/') || value.startsWith('http://') || value.startsWith('https://'));
+
+  const getYouTubeEmbedUrl = (url) => {
+    if (!url) return null;
+    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+    const match = url.match(regExp);
+    if (match && match[2].length === 11) {
+      return `https://www.youtube.com/embed/${match[2]}`;
+    }
+    return null;
+  };
+
+  const generatePlanner = async () => {
+    try {
+      setPlannerLoading(true);
+      setPlannerError("");
+      const response = await plannerAPI.generatePlan({
+        exam: plannerInput.exam,
+        days: Number(plannerInput.days),
+        hours: Number(plannerInput.hours),
+      });
+      setPlannerResult(response);
+    } catch (error) {
+      setPlannerError(error.message || "Failed to generate plan");
+    } finally {
+      setPlannerLoading(false);
+    }
+  };
+
+  const filteredCourses = courses.filter((course) => {
+    const text = `${course.title || ""} ${course.category || ""} ${course.teacher?.name || ""}`.toLowerCase();
+    const matchesSearch = text.includes(courseSearch.toLowerCase());
+    const isEnrolled = enrolledIds.has(course._id) || course.isEnrolled;
+    const matchesFilter = courseFilter === 'enrolled' ? isEnrolled : true;
+    return matchesSearch && matchesFilter;
+  });
+
+  const courseProgress = progressData?.courseProgress?.length
+    ? progressData.courseProgress
+    : [{ name: "No enrolled courses yet", grade: "-", percent: 0 }];
+
+  const weeklyHours = progressData?.weeklyHours || [
+    { day: "Mon", hrs: "0h", heightPercent: 12 },
+    { day: "Tue", hrs: "0h", heightPercent: 12 },
+    { day: "Wed", hrs: "0h", heightPercent: 12 },
+    { day: "Thu", hrs: "0h", heightPercent: 12 },
+    { day: "Fri", hrs: "0h", heightPercent: 12 },
+    { day: "Sat", hrs: "0h", heightPercent: 12 },
+    { day: "Sun", hrs: "0h", heightPercent: 12 },
   ];
 
-  const weeklyHours = [
-    { day: "Mon", hrs: "3.5h", h: "h-14" },
-    { day: "Tue", hrs: "2h", h: "h-8" },
-    { day: "Wed", hrs: "4h", h: "h-16" },
-    { day: "Thu", hrs: "1.5h", h: "h-6" },
-    { day: "Fri", hrs: "3h", h: "h-12" },
-    { day: "Sat", hrs: "5h", h: "h-20" },
-    { day: "Sun", hrs: "2h", h: "h-8" },
-  ];
+  const achievements = progressData?.achievements || {};
 
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] font-sans text-left relative">
@@ -101,7 +206,7 @@ function StudentDashboard() {
           <SidebarButton active={activeTab === "Courses"} onClick={() => setActiveTab("Courses")} icon={<BookOpen size={20}/>} label="Courses" />
           <SidebarButton active={activeTab === "Quizzes"} onClick={() => setActiveTab("Quizzes")} icon={<CheckSquare size={20}/>} label="Quizzes" />
           <SidebarButton active={activeTab === "Planner"} onClick={() => setActiveTab("Planner")} icon={<Calendar size={20}/>} label="Planner" />
-          <SidebarButton active={activeTab === "Progress"} onClick={() => setActiveTab("Progress")} icon={<BarChart3 size={20}/>} label="Progress" />
+          <SidebarButton active={activeTab === "Progress"} onClick={() => { setActiveTab("Progress"); loadStudentProgress(); }} icon={<BarChart3 size={20}/>} label="Progress" />
         </nav>
 
         <div className="p-6 border-t border-gray-800">
@@ -121,10 +226,10 @@ function StudentDashboard() {
                 <p className="text-gray-500 mt-1">Here's your learning overview.</p>
               </header>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10 text-left">
-                <StatCard label="Courses Enrolled" value="5" icon="📖" color="bg-teal-50" />
-                <StatCard label="Quizzes Taken" value="23" icon="📋" color="bg-orange-50" />
-                <StatCard label="Avg Score" value="78%" icon="📈" color="bg-green-50" />
-                <StatCard label="Study Hours" value="42h" icon="📅" color="bg-blue-50" />
+                <StatCard label="Courses Enrolled" value={String(studentStats.coursesEnrolled)} icon="📖" color="bg-teal-50" />
+                <StatCard label="Quizzes Taken" value={String(studentStats.quizzesTaken)} icon="📋" color="bg-orange-50" />
+                <StatCard label="Avg Score" value={studentStats.avgScore} icon="📈" color="bg-green-50" />
+                <StatCard label="Videos Available" value={String(studentStats.videosAvailable || teacherVideos.length)} icon="📅" color="bg-blue-50" />
               </div>
 
               <div className="bg-white rounded-2xl border border-gray-100 p-8 shadow-sm text-left">
@@ -142,38 +247,115 @@ function StudentDashboard() {
           {activeTab === "Courses" && (
             <>
               <header className="mb-8">
-                <h1 className="text-3xl font-bold text-gray-900">Browse Courses</h1>
-                <p className="text-gray-500 mt-1">Find and enroll in courses that match your interests.</p>
+                <h1 className="text-3xl font-bold text-gray-900">Courses & Videos</h1>
+                <p className="text-gray-500 mt-1">Browse courses and enroll to start learning — like Udemy.</p>
               </header>
+
+              <div className="flex flex-wrap gap-3 mb-6">
+                <button
+                  onClick={() => setCourseFilter('all')}
+                  className={`px-4 py-2 rounded-lg text-sm font-semibold ${courseFilter === 'all' ? 'bg-teal-500 text-white' : 'bg-white border border-gray-200 text-gray-600'}`}
+                >
+                  All Courses
+                </button>
+                <button
+                  onClick={() => setCourseFilter('enrolled')}
+                  className={`px-4 py-2 rounded-lg text-sm font-semibold ${courseFilter === 'enrolled' ? 'bg-teal-500 text-white' : 'bg-white border border-gray-200 text-gray-600'}`}
+                >
+                  My Learning ({enrolledIds.size})
+                </button>
+              </div>
 
               <div className="relative mb-10 max-w-2xl">
                 <Search className="absolute left-4 top-3.5 text-gray-400 w-5 h-5" />
                 <input 
                   type="text" 
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by course name, teacher, or category..." 
+                  value={courseSearch}
+                  onChange={(e) => setCourseSearch(e.target.value)}
+                  placeholder="Search by course title, category, or teacher..." 
                   className="w-full pl-12 pr-4 py-3.5 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-teal-500 bg-white shadow-sm transition" 
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                {filteredCourses.map((c) => (
-                  <div key={c.id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden hover:shadow-xl transition group cursor-pointer text-left">
-                    <div className="h-40 bg-[#F1F5F9] flex items-center justify-center text-5xl group-hover:scale-110 transition-transform duration-300">{c.icon}</div>
-                    <div className="p-5">
-                      <span className="text-[10px] font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg uppercase tracking-wider">{c.tag}</span>
-                      <h3 className="font-bold text-gray-900 mt-3 text-base leading-tight group-hover:text-teal-600 transition-colors">{c.title}</h3>
-                      <p className="text-sm text-gray-400 mt-1 mb-4">{c.teacher}</p>
-                      <div className="flex items-center justify-between text-gray-400 text-xs pt-4 border-t border-gray-50">
-                        <span className="flex items-center"><Users className="w-3.5 h-3.5 mr-1"/> {c.students}</span>
-                        <span className="flex items-center"><Clock className="w-3.5 h-3.5 mr-1"/> {c.hours}</span>
-                        <span className="flex items-center text-orange-400 font-bold"><Star className="w-3.5 h-3.5 mr-1 fill-orange-400"/> {c.rating}</span>
+              {filteredCourses.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <BookOpen className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+                  <p className="text-lg font-medium">No courses available yet</p>
+                  <p className="text-sm mt-1">Create/publish courses from teacher panel</p>
+                </div>
+              ) : (
+                <div className="space-y-10">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {filteredCourses.map((course) => {
+                      const isEnrolled = enrolledIds.has(course._id) || course.isEnrolled;
+                      return (
+                      <div key={course._id} className="bg-white rounded-2xl border border-gray-100 overflow-hidden shadow-sm text-left flex flex-col">
+                        <div className="h-36 bg-gradient-to-br from-teal-500 to-slate-800 flex items-center justify-center">
+                          {isDisplayableImage(course.thumbnail) ? (
+                            <img src={course.thumbnail} alt={course.title} className="w-full h-full object-cover" />
+                          ) : (
+                            <BookOpen className="w-12 h-12 text-white/80" />
+                          )}
+                        </div>
+                        <div className="p-5 flex-1 flex flex-col">
+                          <span className="text-[10px] font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg uppercase tracking-wider w-fit">
+                            {course.category || "Course"}
+                          </span>
+                          <h3 className="font-bold text-gray-900 mt-3 line-clamp-2">{course.title}</h3>
+                          <p className="text-sm text-gray-500 mt-1 line-clamp-2 flex-1">{course.description || "No description"}</p>
+                          <p className="text-xs text-gray-400 mt-3 mb-4">By {course.teacher?.name || "Teacher"} • {course.enrolledCount || 0} students</p>
+                          {isEnrolled ? (
+                            <button
+                              disabled
+                              className="w-full py-2.5 rounded-lg bg-gray-100 text-gray-600 font-bold text-sm cursor-default"
+                            >
+                              Enrolled
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleEnroll(course._id)}
+                              disabled={enrollingId === course._id}
+                              className="w-full py-2.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white font-bold text-sm disabled:opacity-60"
+                            >
+                              {enrollingId === course._id ? 'Enrolling...' : 'Enroll'}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    );})}
                   </div>
-                ))}
-              </div>
+
+                  <div>
+                    <h3 className="text-xl font-bold text-gray-900 mb-4">Teacher Videos</h3>
+                    {teacherVideos.length === 0 ? (
+                      <p className="text-gray-400">No videos uploaded yet.</p>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {teacherVideos
+                          .filter((v) =>
+                            v.title.toLowerCase().includes(courseSearch.toLowerCase()) ||
+                            (v.uploadedBy?.name || "").toLowerCase().includes(courseSearch.toLowerCase())
+                          )
+                          .map((video) => (
+                            <div key={video._id} onClick={() => setPlayingVideo(video)} className="bg-white rounded-2xl border border-gray-100 overflow-hidden hover:shadow-xl transition group cursor-pointer text-left">
+                              <div className="h-48 bg-[#F1F5F9] flex items-center justify-center relative">
+                                {isDisplayableImage(video.thumbnailUrl) ? (
+                                  <img src={video.thumbnailUrl} alt={video.title} className="w-full h-full object-cover" />
+                                ) : (
+                                  <PlayCircle className="w-16 h-16 text-gray-300 group-hover:text-teal-500 transition-colors" />
+                                )}
+                              </div>
+                              <div className="p-5">
+                                <h4 className="font-bold text-gray-900">{video.title}</h4>
+                                <p className="text-xs text-gray-400 mt-2">By {video.uploadedBy?.name || "Teacher"}</p>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </>
           )}
 
@@ -184,76 +366,165 @@ function StudentDashboard() {
                 <h1 className="text-3xl font-bold text-gray-900">My Quizzes</h1>
                 <p className="text-gray-500 mt-1">Test your knowledge with interactive quizzes.</p>
               </header>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-left">
-                {quizData.map((quiz) => (
-                  <div key={quiz.id} className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm relative">
-                    <div className="flex justify-between items-start mb-4">
-                      <span className="text-[10px] font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg uppercase tracking-wider">{quiz.tag}</span>
-                      {quiz.completed && <span className="text-sm font-bold text-green-600">{quiz.score}</span>}
-                    </div>
-                    <h3 className="text-lg font-bold text-gray-900 mb-4">{quiz.title}</h3>
-                    <div className="flex items-center space-x-4 text-xs text-gray-400 mb-6">
-                      <span className="flex items-center"><CheckSquare className="w-3.5 h-3.5 mr-1" /> {quiz.questions} questions</span>
-                      <span className="flex items-center"><Clock className="w-3.5 h-3.5 mr-1" /> {quiz.time}</span>
-                    </div>
-                    {quiz.completed ? (
-                      <div className="flex items-center text-green-600 font-semibold text-sm">
-                        <CheckCircle className="w-4 h-4 mr-2" /> Completed
+              {quizzes.length === 0 ? (
+                <div className="text-center py-12 text-gray-400">
+                  <CheckSquare className="w-16 h-16 mx-auto mb-4 text-gray-300" />
+                  <p className="text-lg font-medium">No quizzes available yet</p>
+                  <p className="text-sm mt-1">Your teacher will publish quizzes for you to take</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-left">
+                  {quizzes.map((quiz) => (
+                    <div key={quiz._id} className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm relative">
+                      <div className="flex justify-between items-start mb-4">
+                        <span className="text-[10px] font-bold text-teal-600 bg-teal-50 px-2.5 py-1 rounded-lg uppercase tracking-wider">
+                          {quiz.course?.category || quiz.course?.title || 'Quiz'}
+                        </span>
+                        {quiz.lastScore && (
+                          <span className="text-sm font-bold text-green-600">{quiz.lastScore.percentage}%</span>
+                        )}
                       </div>
-                    ) : (
-                      <button className="flex items-center px-4 py-2 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50 transition">
-                        Start Quiz <ArrowRight className="w-4 h-4 ml-2" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
+                      <h3 className="text-lg font-bold text-gray-900 mb-4">{quiz.title}</h3>
+                      <div className="flex items-center space-x-4 text-xs text-gray-400 mb-6">
+                        <span className="flex items-center"><CheckSquare className="w-3.5 h-3.5 mr-1" /> {quiz.questionCount || quiz.questions?.length || 0} questions</span>
+                        <span className="flex items-center"><Clock className="w-3.5 h-3.5 mr-1" /> {quiz.timeLimit} min</span>
+                      </div>
+                      {quiz.lastScore ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center text-green-600 font-semibold text-sm">
+                            <CheckCircle className="w-4 h-4 mr-2" /> Last score: {quiz.lastScore.percentage}%
+                          </div>
+                          <button
+                            onClick={() => setActiveQuizId(quiz._id)}
+                            className="flex items-center px-4 py-2 border border-teal-200 rounded-xl text-sm font-bold text-teal-700 hover:bg-teal-50 transition w-full justify-center"
+                          >
+                            Retake Quiz <ArrowRight className="w-4 h-4 ml-2" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setActiveQuizId(quiz._id)}
+                          className="flex items-center px-4 py-2 border border-gray-200 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50 transition w-full justify-center"
+                        >
+                          Start Quiz <ArrowRight className="w-4 h-4 ml-2" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
 
-          {/* 4. PLANNER VIEW - Functional Modal Trigger */}
+          {/* 4. PLANNER VIEW */}
           {activeTab === "Planner" && (
             <>
-              <header className="mb-10 flex justify-between items-end text-left">
-                <div>
-                  <h1 className="text-3xl font-bold text-gray-900">Study Planner</h1>
-                  <p className="text-gray-500 mt-1">Organize your study schedule effectively.</p>
-                </div>
-                <div className="flex space-x-3">
-                  <button className="flex items-center px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-bold text-gray-700 hover:bg-gray-50 shadow-sm">
-                    <Sparkles className="w-4 h-4 mr-2 text-teal-500" /> AI Suggest
-                  </button>
-                  <button 
-                    onClick={() => setIsModalOpen(true)}
-                    className="flex items-center px-4 py-2 bg-teal-600 text-white rounded-lg text-sm font-bold hover:bg-teal-700 shadow-md transition"
-                  >
-                    <Plus className="w-4 h-4 mr-2" /> Add Session
-                  </button>
-                </div>
+              <header className="mb-8 text-left">
+                <h1 className="text-3xl font-bold text-gray-900">Exam Study Planner</h1>
+                <p className="text-gray-500 mt-1">Generate GATE or NDA study plan from your datasets.</p>
               </header>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
-                {plannerData.map((day, idx) => (
-                  <div key={idx} className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm min-h-[220px]">
-                    <div className="flex items-center text-teal-600 font-bold text-sm mb-4">
-                      <Calendar className="w-4 h-4 mr-2" /> {day.day}
-                    </div>
-                    {day.sessions.length > 0 ? (
-                      <div className="space-y-3">
-                        {day.sessions.map((s, i) => (
-                          <div key={i} className={`p-3 rounded-xl border ${s.color}`}>
-                            <h4 className="font-bold text-sm mb-1">{s.title}</h4>
-                            <div className="flex items-center text-[10px] opacity-80 font-semibold">
-                              <Clock className="w-3 h-3 mr-1" /> {s.time} • <CheckSquare className="w-3 h-3 mx-1" /> {s.dur}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="h-32 flex items-center justify-center text-gray-300 text-xs italic">No sessions</div>
-                    )}
-                  </div>
-                ))}
+
+              <div className="max-w-md space-y-4 mb-8">
+                <div className="bg-sky-100 border border-sky-200 rounded-2xl p-5 text-black">
+                  <label className="block text-sm font-bold mb-2">Exam Type</label>
+                  <select
+                    value={plannerInput.exam}
+                    onChange={(e) => setPlannerInput({ ...plannerInput, exam: e.target.value })}
+                    className="w-full px-4 py-3 rounded-xl border border-sky-300 bg-white text-black focus:ring-2 focus:ring-sky-400 outline-none"
+                  >
+                    <option value="GATE">GATE</option>
+                    <option value="NDA">NDA</option>
+                  </select>
+                </div>
+
+                <div className="bg-sky-100 border border-sky-200 rounded-2xl p-5 text-black">
+                  <label className="block text-sm font-bold mb-2">Remaining Days</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={plannerInput.days}
+                    onChange={(e) => setPlannerInput({ ...plannerInput, days: e.target.value })}
+                    className="w-full px-4 py-3 rounded-xl border border-sky-300 bg-white text-black focus:ring-2 focus:ring-sky-400 outline-none"
+                    placeholder="Enter number of days"
+                  />
+                </div>
+
+                <div className="bg-sky-100 border border-sky-200 rounded-2xl p-5 text-black">
+                  <label className="block text-sm font-bold mb-2">Hours Per Day</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={plannerInput.hours}
+                    onChange={(e) => setPlannerInput({ ...plannerInput, hours: e.target.value })}
+                    className="w-full px-4 py-3 rounded-xl border border-sky-300 bg-white text-black focus:ring-2 focus:ring-sky-400 outline-none"
+                    placeholder="Enter hours per day"
+                  />
+                </div>
+
+                <button
+                  onClick={generatePlanner}
+                  disabled={plannerLoading}
+                  className="w-full px-4 py-3.5 bg-black text-white rounded-2xl font-bold hover:bg-gray-900 disabled:opacity-50"
+                >
+                  {plannerLoading ? "Generating Plan (may take 20-40 sec)..." : "Generate Plan"}
+                </button>
+                {plannerError && <p className="text-red-600 text-sm">{plannerError}</p>}
               </div>
+
+              {plannerResult && (
+                <div className="space-y-4">
+                  <p className="text-sm text-gray-600">
+                    Plan for <strong>{plannerInput.exam}</strong> — {plannerResult.days} days, {plannerResult.hours} hours/day
+                  </p>
+                  {Object.entries(plannerResult)
+                    .filter(([key]) => !["days", "hours"].includes(key))
+                    .map(([section, items]) => (
+                      <div key={section} className="bg-sky-50 rounded-2xl border border-sky-200 shadow-sm p-6 text-black">
+                        <h3 className="text-lg font-bold mb-4">{section}</h3>
+                        {!Array.isArray(items) || items.length === 0 ? (
+                          <p className="text-gray-600">No topics generated.</p>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm text-black">
+                              <thead>
+                                <tr className="text-left border-b border-sky-300">
+                                  <th className="py-2 pr-3">Subject</th>
+                                  <th className="py-2 pr-3">Chapter</th>
+                                  <th className="py-2 pr-3">Questions</th>
+                                  <th className="py-2 pr-3">Marks</th>
+                                  <th className="py-2 pr-3">Time (hrs)</th>
+                                  {plannerInput.exam === "GATE" && <th className="py-2">Score</th>}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {items.map((item, idx) => (
+                                  <tr key={idx} className="border-b border-sky-100">
+                                    <td className="py-2 pr-3">{item.Subject ?? "-"}</td>
+                                    <td className="py-2 pr-3">{item.Chapter ?? "-"}</td>
+                                    <td className="py-2 pr-3">
+                                      {item.Q_Low != null && item.Q_High != null
+                                        ? `${item.Q_Low} - ${item.Q_High}`
+                                        : item.Q_High ?? "-"}
+                                    </td>
+                                    <td className="py-2 pr-3">
+                                      {item.Marks_Low != null && item.Marks_High != null
+                                        ? `${Math.round(item.Marks_Low)} - ${Math.round(item.Marks_High)}`
+                                        : item.Marks_High ?? "-"}
+                                    </td>
+                                    <td className="py-2 pr-3">{item.Total_time_required ?? "-"}</td>
+                                    {plannerInput.exam === "GATE" && (
+                                      <td className="py-2">{item.Score != null ? Number(item.Score).toFixed(2) : "-"}</td>
+                                    )}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              )}
             </>
           )}
 
@@ -264,11 +535,14 @@ function StudentDashboard() {
                 <h1 className="text-3xl font-bold text-gray-900">My Progress</h1>
                 <p className="text-gray-500 mt-1">Track your learning journey and achievements.</p>
               </header>
+              {progressLoading && (
+                <p className="text-gray-500 mb-6">Updating progress...</p>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
-                <ProgressStatCard label="Overall GPA" value="3.6" icon={<TrendingUp size={18}/>} color="text-teal-500 bg-teal-50" />
-                <ProgressStatCard label="Courses Active" value="5" icon={<Book size={18}/>} color="text-orange-500 bg-orange-50" />
-                <ProgressStatCard label="Quizzes Passed" value="18/23" icon={<CheckSquare size={18}/>} color="text-green-500 bg-green-50" />
-                <ProgressStatCard label="Achievements" value="3/6" icon={<Award size={18}/>} color="text-yellow-500 bg-yellow-50" />
+                <ProgressStatCard label="Avg Score" value={`${progressData?.summary?.avgPercent ?? 0}%`} icon={<TrendingUp size={18}/>} color="text-teal-500 bg-teal-50" />
+                <ProgressStatCard label="Courses Active" value={String(progressData?.summary?.coursesActive ?? studentStats.coursesEnrolled ?? 0)} icon={<Book size={18}/>} color="text-orange-500 bg-orange-50" />
+                <ProgressStatCard label="Quizzes Passed" value={`${progressData?.summary?.quizzesPassed ?? 0}/${progressData?.summary?.quizzesTaken ?? 0}`} icon={<CheckSquare size={18}/>} color="text-green-500 bg-green-50" />
+                <ProgressStatCard label="Achievements" value={`${progressData?.summary?.achievementsUnlocked ?? 0}/6`} icon={<Award size={18}/>} color="text-yellow-500 bg-yellow-50" />
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-10 text-left">
@@ -293,9 +567,12 @@ function StudentDashboard() {
                   <h3 className="text-lg font-bold text-gray-800 mb-10">Weekly Study Hours</h3>
                   <div className="flex-1 flex items-end justify-between px-2">
                     {weeklyHours.map((w, i) => (
-                      <div key={i} className="flex flex-col items-center group w-full">
+                      <div key={i} className="flex flex-col items-center group w-full h-40 justify-end">
                         <span className="text-[10px] font-bold text-gray-900 mb-2 opacity-0 group-hover:opacity-100 transition-opacity">{w.hrs}</span>
-                        <div className={`w-10 ${w.h} bg-gray-100 rounded-t-lg group-hover:bg-teal-500 transition-colors duration-300`}></div>
+                        <div
+                          className="w-10 bg-gray-100 rounded-t-lg group-hover:bg-teal-500 transition-colors duration-300"
+                          style={{ height: `${w.heightPercent || 12}%` }}
+                        ></div>
                         <span className="text-xs text-gray-400 mt-4 font-medium">{w.day}</span>
                       </div>
                     ))}
@@ -306,12 +583,12 @@ function StudentDashboard() {
               <div className="bg-white p-8 rounded-2xl border border-gray-100 shadow-sm text-left">
                 <h3 className="text-lg font-bold text-gray-800 mb-8">Achievements</h3>
                 <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
-                  <AchievementBox label="First Quiz Passed" icon="🏆" active={true} />
-                  <AchievementBox label="5-Day Streak" icon="🔥" active={true} />
-                  <AchievementBox label="Course Completed" icon="🎓" active={true} />
-                  <AchievementBox label="Perfect Score" icon="💯" active={false} />
-                  <AchievementBox label="10 Quizzes Done" icon="📝" active={false} />
-                  <AchievementBox label="100 Study Hours" icon="⏰" active={false} />
+                  <AchievementBox label="First Quiz Passed" icon="🏆" active={!!achievements.firstQuizPassed} />
+                  <AchievementBox label="5 Quizzes Done" icon="🔥" active={!!achievements.streak} />
+                  <AchievementBox label="Course Completed" icon="🎓" active={!!achievements.courseCompleted} />
+                  <AchievementBox label="Perfect Score" icon="💯" active={!!achievements.perfectScore} />
+                  <AchievementBox label="10 Quizzes Done" icon="📝" active={!!achievements.tenQuizzes} />
+                  <AchievementBox label="100 Study Hours" icon="⏰" active={!!achievements.studyHours} />
                 </div>
               </div>
             </>
@@ -320,54 +597,55 @@ function StudentDashboard() {
         </div>
       </main>
 
-      {/* --- ADD SESSION MODAL --- */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden text-left">
-            <div className="p-6 border-b border-gray-100 flex justify-between items-center text-left">
-              <h3 className="text-xl font-bold text-gray-900">New Study Session</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
-            </div>
-            <form onSubmit={handleAddSession} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1.5">Subject / Title</label>
-                <input 
-                  type="text" 
-                  required
-                  placeholder="e.g. Java Programming"
-                  className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none focus:ring-2 focus:ring-teal-500"
-                  value={newSession.title}
-                  onChange={(e) => setNewSession({...newSession, title: e.target.value})}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">Start Time</label>
-                  <input 
-                    type="time" 
-                    required
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none focus:ring-2 focus:ring-teal-500"
-                    value={newSession.time}
-                    onChange={(e) => setNewSession({...newSession, time: e.target.value})}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1.5">Duration</label>
-                  <select 
-                    className="w-full px-4 py-3 rounded-xl border border-gray-200 outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                    value={newSession.dur}
-                    onChange={(e) => setNewSession({...newSession, dur: e.target.value})}
-                  >
-                    <option value="1h">1 Hour</option>
-                    <option value="1.5h">1.5 Hours</option>
-                    <option value="2h">2 Hours</option>
-                  </select>
-                </div>
-              </div>
-              <button type="submit" className="w-full bg-teal-600 text-white font-bold py-3.5 rounded-xl hover:bg-teal-700 shadow-lg transition mt-4">
-                Create Session
+      {activeQuizId && (
+        <QuizPlayer
+          quizId={activeQuizId}
+          onClose={() => {
+            setActiveQuizId(null);
+            loadQuizzes();
+            loadStudentStats();
+          }}
+          onComplete={() => {
+            loadQuizzes();
+            loadStudentStats();
+            loadStudentProgress();
+          }}
+        />
+      )}
+
+      {playingVideo && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden">
+            <div className="flex items-center justify-between p-6 border-b">
+              <h2 className="text-xl font-bold text-gray-900">{playingVideo.title}</h2>
+              <button onClick={() => setPlayingVideo(null)} className="text-gray-400 hover:text-gray-600">
+                <X size={24} />
               </button>
-            </form>
+            </div>
+            <div className="p-6">
+              <div className="aspect-video bg-black rounded-lg overflow-hidden">
+                {getYouTubeEmbedUrl(playingVideo.videoUrl) ? (
+                  <iframe
+                    src={getYouTubeEmbedUrl(playingVideo.videoUrl)}
+                    title={playingVideo.title}
+                    className="w-full h-full"
+                    allowFullScreen
+                  />
+                ) : playingVideo.videoUrl ? (
+                  <video src={playingVideo.videoUrl} controls className="w-full h-full" />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-white">
+                    No video URL provided
+                  </div>
+                )}
+              </div>
+              {playingVideo.description && (
+                <p className="text-gray-600 mt-4">{playingVideo.description}</p>
+              )}
+              <p className="text-sm text-gray-500 mt-2">
+                By {playingVideo.uploadedBy?.name || 'Teacher'} • {playingVideo.duration}
+              </p>
+            </div>
           </div>
         </div>
       )}

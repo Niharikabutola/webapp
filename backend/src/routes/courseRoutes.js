@@ -9,10 +9,10 @@ const {
     enrollStudent,
     getTeacherCourses
 } = require('../controllers/courseController');
-const { protect, authorize } = require('../middleware/auth');
+const { protect, authorize, optionalAuth } = require('../middleware/auth');
 
 router.post('/', protect, authorize('teacher', 'admin'), createCourse);
-router.get('/', getCourses);
+router.get('/', optionalAuth, getCourses);
 router.get('/teacher', protect, authorize('teacher'), getTeacherCourses);
 router.get('/:id', getCourseById);
 router.put('/:id', protect, authorize('teacher', 'admin'), updateCourse);

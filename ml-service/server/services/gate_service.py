@@ -1,49 +1,98 @@
-import pandas as pd
-import numpy as np
+import csv
+from collections import defaultdict
+from pathlib import Path
 
-# Load dataset
-df_raw = pd.read_csv("datasets/final_csv_for_gate.csv")
+_BASE_DIR = Path(__file__).resolve().parent.parent
+_GATE_CSV = _BASE_DIR / "datasets" / "final_csv_for_gate.csv"
+_agg_cache = None
 
 
-# -------------------------------
-# Knapsack
-# -------------------------------
-def knapsack_optimize(df_group, time_limit):
-    n = len(df_group)
-    W = int(time_limit)
+def _safe_float(value, default=0.0):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if number != number or number in (float("inf"), float("-inf")):
+        return default
+    return number
 
-    if n == 0 or W <= 0:
+
+def _mean(values):
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
+
+
+def _load_gate_agg():
+    global _agg_cache
+    if _agg_cache is not None:
+        return _agg_cache
+
+    groups = defaultdict(
+        lambda: {"Questions": [], "Time_required": [], "Priority": []}
+    )
+
+    with open(_GATE_CSV, newline="", encoding="utf-8") as handle:
+        for row in csv.DictReader(handle):
+            key = (row["Subject"], row["Chapter"])
+            groups[key]["Questions"].append(_safe_float(row.get("Questions")))
+            groups[key]["Time_required"].append(_safe_float(row.get("Time_required")))
+            groups[key]["Priority"].append(_safe_float(row.get("Priority")))
+
+    time_values = [
+        _mean(values["Time_required"])
+        for values in groups.values()
+        if values["Time_required"]
+    ]
+    time_fallback = _mean(time_values)
+
+    aggregated = []
+    for (subject, chapter), values in groups.items():
+        time_required = _mean(values["Time_required"]) or time_fallback
+        aggregated.append(
+            {
+                "Subject": subject,
+                "Chapter": chapter,
+                "Total_Questions": _mean(values["Questions"]),
+                "Total_time_required": time_required,
+                "Priority": _mean(values["Priority"]),
+            }
+        )
+
+    _agg_cache = aggregated
+    return aggregated
+
+
+def knapsack_optimize(items, time_limit):
+    n = len(items)
+    capacity = int(time_limit)
+
+    if n == 0 or capacity <= 0:
         return []
 
-    dp = np.zeros((n + 1, W + 1))
-
-    weights = df_group["Total_time_required"].astype(int).values
-    values = df_group["Score"].values
+    dp = [[0.0] * (capacity + 1) for _ in range(n + 1)]
+    weights = [int(item["Total_time_required"]) for item in items]
+    values = [item["Score"] for item in items]
 
     for i in range(1, n + 1):
-        for w in range(W + 1):
-            if weights[i - 1] <= w:
-                dp[i][w] = max(
-                    dp[i - 1][w],
-                    dp[i - 1][w - weights[i - 1]] + values[i - 1]
-                )
+        weight = weights[i - 1]
+        value = values[i - 1]
+        for w in range(capacity + 1):
+            if weight <= w:
+                dp[i][w] = max(dp[i - 1][w], dp[i - 1][w - weight] + value)
             else:
                 dp[i][w] = dp[i - 1][w]
 
     selected = []
-    w = W
-
+    w = capacity
     for i in range(n, 0, -1):
         if dp[i][w] != dp[i - 1][w]:
-            selected.append(i - 1)
+            selected.append(items[i - 1])
             w -= weights[i - 1]
 
-    return df_group.iloc[selected].to_dict(orient="records")
+    return selected
 
 
-# -------------------------------
-# Scaling
-# -------------------------------
 def scale_plan(plan, max_q, max_m):
     total_q = sum(item["Q_High"] for item in plan)
     total_m = sum(item["Marks_High"] for item in plan)
@@ -60,9 +109,6 @@ def scale_plan(plan, max_q, max_m):
     return plan
 
 
-# -------------------------------
-# CLEAN VALUES (FIX YOUR BUG)
-# -------------------------------
 def clean_values(plan):
     for item in plan:
         item["Q_High"] = max(0, int(round(item["Q_High"])))
@@ -70,9 +116,6 @@ def clean_values(plan):
     return plan
 
 
-# -------------------------------
-# ADD RANGE
-# -------------------------------
 def add_ranges(plan):
     for item in plan:
         q = item["Q_High"]
@@ -87,110 +130,49 @@ def add_ranges(plan):
     return plan
 
 
-# -------------------------------
-# MAIN FUNCTION (IMPORTANT NAME)
-# -------------------------------
 def generate_gate_plan(days, hours):
     total_time = days * hours
-    df = df_raw.copy()
+    rows = [dict(row) for row in _load_gate_agg()]
 
-    # -------------------------------
-    # Clean
-    # -------------------------------
-    df["Time_required"] = pd.to_numeric(df["Time_required"], errors="coerce")
-    df["Time_required"] = df["Time_required"].fillna(df["Time_required"].mean())
+    total_q_sum = sum(row["Total_Questions"] for row in rows)
+    total_q = 65
 
-    # -------------------------------
-    # Aggregate
-    # -------------------------------
-    df_agg = df.groupby(["Subject", "Chapter"]).agg({
-        "Questions": "mean",
-        "Time_required": "mean",
-        "Priority": "mean"
-    }).reset_index()
+    for row in rows:
+        if total_q_sum == 0:
+            row["Q_High"] = 0
+        else:
+            row["Q_High"] = max(0, (row["Total_Questions"] / total_q_sum) * total_q)
 
-    df_agg.rename(columns={
-        "Questions": "Total_Questions",
-        "Time_required": "Total_time_required"
-    }, inplace=True)
+        row["Marks_High"] = max(0, row["Q_High"] * 1.5)
+        row["Score"] = max(
+            0,
+            (row["Priority"] * row["Q_High"]) / (row["Total_time_required"] + 1),
+        )
 
-    df_agg.replace([np.inf, -np.inf], 0, inplace=True)
-    df_agg.fillna(0, inplace=True)
-
-    # -------------------------------
-    # Normalize
-    # -------------------------------
-    TOTAL_Q = 65
-    total_q_sum = df_agg["Total_Questions"].sum()
-
-    if total_q_sum == 0:
-        df_agg["Q_High"] = 0
-    else:
-        df_agg["Q_High"] = (
-            df_agg["Total_Questions"] / total_q_sum
-        ) * TOTAL_Q
-
-    df_agg["Q_High"] = df_agg["Q_High"].clip(lower=0)
-
-    # -------------------------------
-    # Marks
-    # -------------------------------
-    df_agg["Marks_High"] = (df_agg["Q_High"] * 1.5).clip(lower=0)
-
-    # -------------------------------
-    # Score
-    # -------------------------------
-    df_agg["Score"] = (
-        df_agg["Priority"] * df_agg["Q_High"]
-    ) / (df_agg["Total_time_required"] + 1)
-
-    df_agg["Score"] = df_agg["Score"].clip(lower=0)
-
-    # -------------------------------
-    # Split
-    # -------------------------------
-    core_df = df_agg[df_agg["Subject"] != "General Aptitude"]
-    apt_df = df_agg[df_agg["Subject"] == "General Aptitude"]
+    core_rows = [row for row in rows if row["Subject"] != "General Aptitude"]
+    apt_rows = [row for row in rows if row["Subject"] == "General Aptitude"]
 
     core_time = total_time * 0.85
     apt_time = total_time * 0.15
 
-    # -------------------------------
-    # Optimize
-    # -------------------------------
-    core_plan = knapsack_optimize(core_df, core_time)
-    apt_plan = knapsack_optimize(apt_df, apt_time)
+    core_plan = knapsack_optimize(core_rows, core_time)
+    apt_plan = knapsack_optimize(apt_rows, apt_time)
 
-    # -------------------------------
-    # Scale
-    # -------------------------------
     core_plan = scale_plan(core_plan, 55, 85)
     apt_plan = scale_plan(apt_plan, 10, 15)
 
-    # -------------------------------
-    # 🔥 FIX (IMPORTANT)
-    # -------------------------------
     core_plan = clean_values(core_plan)
     apt_plan = clean_values(apt_plan)
 
-    # -------------------------------
-    # Range
-    # -------------------------------
     core_plan = add_ranges(core_plan)
     apt_plan = add_ranges(apt_plan)
 
-    # -------------------------------
-    # Sort
-    # -------------------------------
-    core_plan = sorted(core_plan, key=lambda x: x["Score"], reverse=True)
-    apt_plan = sorted(apt_plan, key=lambda x: x["Score"], reverse=True)
+    core_plan = sorted(core_plan, key=lambda item: item["Score"], reverse=True)
+    apt_plan = sorted(apt_plan, key=lambda item: item["Score"], reverse=True)
 
-    # -------------------------------
-    # Response
-    # -------------------------------
     return {
         "Core CS": core_plan,
         "Aptitude": apt_plan,
         "days": days,
-        "hours": hours
+        "hours": hours,
     }

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GraduationCap, Eye, EyeOff } from "lucide-react";
-import axios from "axios"; // NEW: Import axios
+import { authAPI } from "../services/api";
 
 function Login() {
   const [showPassword, setShowPassword] = useState(false);
@@ -19,14 +19,12 @@ function Login() {
     setError(""); // Clear previous errors
 
     try {
-      // Send the data to your Node.js backend
-      const response = await axios.post("http://localhost:5000/api/auth/login", {
-        email,
-        password,
-      });
+      const userData = await authAPI.login({ email, password });
 
-      // If successful, the backend sends back user data AND a token
-      const userData = response.data;
+      if (!userData.token) {
+        setError("Login failed: no token received from server.");
+        return;
+      }
 
       // Save the token and user info to the browser's memory
       localStorage.setItem("token", userData.token);
@@ -43,8 +41,11 @@ function Login() {
       //--------------------------------------------------------
 
     } catch (err) {
-      // If the backend sends an error, show it
-      setError(err.response?.data?.message || "An error occurred during login.");
+      if (err.message?.includes("fetch") || err.message?.includes("Failed")) {
+        setError("Cannot reach backend. Start it with: cd backend && npm run dev");
+      } else {
+        setError(err.message || "Login failed. Check email and password.");
+      }
     }
   };
 

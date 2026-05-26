@@ -25,11 +25,12 @@ const createCourse = async (req, res) => {
 
 const getCourses = async (req, res) => {
     try {
-        const { page = 1, limit = 10, category, status } = req.query;
+        const { page = 1, limit = 50, category, status } = req.query;
         const query = {};
 
         if (category) query.category = category;
         if (status) query.status = status;
+        else query.status = 'published';
 
         const courses = await Course.find(query)
             .populate('teacher', 'name email')
@@ -37,11 +38,24 @@ const getCourses = async (req, res) => {
             .skip((page - 1) * limit)
             .sort({ createdAt: -1 });
 
+        let enrolledSet = new Set();
+        if (req.user && req.user.role === 'student') {
+            const enrolledIds = await Progress.find({ student: req.user.id }).distinct('course');
+            enrolledSet = new Set(enrolledIds.map((id) => id.toString()));
+        }
+
+        const data = courses.map((course) => {
+            const courseObj = course.toObject();
+            courseObj.isEnrolled = enrolledSet.has(course._id.toString());
+            courseObj.enrolledCount = course.enrolledStudents?.length || 0;
+            return courseObj;
+        });
+
         const total = await Course.countDocuments(query);
 
         res.json({
             success: true,
-            data: courses,
+            data,
             pagination: {
                 page: parseInt(page),
                 limit: parseInt(limit),
@@ -159,7 +173,12 @@ const enrollStudent = async (req, res) => {
             });
         }
 
-        if (course.enrolledStudents.includes(req.user.id)) {
+        const studentId = req.user.id.toString();
+        const alreadyEnrolled = course.enrolledStudents.some(
+            (id) => id.toString() === studentId
+        );
+
+        if (alreadyEnrolled) {
             return res.status(400).json({
                 success: false,
                 message: 'Already enrolled in this course'
@@ -169,11 +188,18 @@ const enrollStudent = async (req, res) => {
         course.enrolledStudents.push(req.user.id);
         await course.save();
 
-        const progress = new Progress({
+        let progress = await Progress.findOne({
             student: req.user.id,
             course: course._id
         });
-        await progress.save();
+
+        if (!progress) {
+            progress = new Progress({
+                student: req.user.id,
+                course: course._id
+            });
+            await progress.save();
+        }
 
         res.json({
             success: true,

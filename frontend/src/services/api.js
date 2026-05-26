@@ -1,4 +1,5 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const ML_API_BASE_URL = import.meta.env.VITE_ML_API_URL || 'http://localhost:5001';
 
 const getAuthHeaders = () => {
     const token = localStorage.getItem('token');
@@ -76,11 +77,17 @@ export const quizAPI = {
         method: 'POST',
         body: JSON.stringify(quizData)
     }),
+    generateQuizPreview: (data) => apiRequest('/quizzes/generate', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    }),
     getQuizzes: (params = {}) => {
         const queryString = new URLSearchParams(params).toString();
         return apiRequest(`/quizzes${queryString ? `?${queryString}` : ''}`);
     },
+    getStudentQuizzes: () => apiRequest('/quizzes/student'),
     getQuizById: (id) => apiRequest(`/quizzes/${id}`),
+    getQuizForStudent: (id) => apiRequest(`/quizzes/${id}/take`),
     updateQuiz: (id, quizData) => apiRequest(`/quizzes/${id}`, {
         method: 'PUT',
         body: JSON.stringify(quizData)
@@ -97,7 +104,10 @@ export const quizAPI = {
 
 // Dashboard APIs
 export const dashboardAPI = {
+    getStudentStats: () => apiRequest('/dashboard/student/stats'),
+    getStudentProgress: () => apiRequest('/dashboard/student/progress'),
     getTeacherStats: () => apiRequest('/dashboard/stats'),
+    getTeacherAnalytics: () => apiRequest('/dashboard/teacher/analytics'),
     getRecentActivity: (params = {}) => {
         const queryString = new URLSearchParams(params).toString();
         return apiRequest(`/dashboard/activity${queryString ? `?${queryString}` : ''}`);
@@ -106,6 +116,10 @@ export const dashboardAPI = {
     getVideoLibrary: (params = {}) => {
         const queryString = new URLSearchParams(params).toString();
         return apiRequest(`/dashboard/videos${queryString ? `?${queryString}` : ''}`);
+    },
+    getTeacherStudents: (params = {}) => {
+        const queryString = new URLSearchParams(params).toString();
+        return apiRequest(`/dashboard/students${queryString ? `?${queryString}` : ''}`);
     }
 };
 
@@ -119,6 +133,10 @@ export const videoAPI = {
         const queryString = new URLSearchParams(params).toString();
         return apiRequest(`/videos${queryString ? `?${queryString}` : ''}`);
     },
+    getStudentVideos: (params = {}) => {
+        const queryString = new URLSearchParams(params).toString();
+        return apiRequest(`/videos/student${queryString ? `?${queryString}` : ''}`);
+    },
     updateVideo: (id, videoData) => apiRequest(`/videos/${id}`, {
         method: 'PUT',
         body: JSON.stringify(videoData)
@@ -128,10 +146,43 @@ export const videoAPI = {
     })
 };
 
+// ML Planner APIs
+export const plannerAPI = {
+    generatePlan: async (payload) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 180000);
+
+        try {
+            const response = await fetch(`${ML_API_BASE_URL}/plan`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+                signal: controller.signal,
+            });
+            const data = await response.json();
+            if (!response.ok) {
+                throw new Error(data.error || 'Failed to generate plan');
+            }
+            return data;
+        } catch (error) {
+            if (error.name === 'AbortError') {
+                throw new Error('Planner took too long. Try fewer days or keep ml-service running.');
+            }
+            if (error.message?.includes('Failed to fetch')) {
+                throw new Error('Cannot reach ml-service. Run: cd ml-service/server && python app.py');
+            }
+            throw error;
+        } finally {
+            clearTimeout(timeoutId);
+        }
+    },
+};
+
 export default {
     authAPI,
     courseAPI,
     quizAPI,
     dashboardAPI,
-    videoAPI
+    videoAPI,
+    plannerAPI
 };

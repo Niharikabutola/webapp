@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GraduationCap, Eye, EyeOff } from "lucide-react";
-import axios from "axios"; // NEW: Import Axios
+import { authAPI } from "../services/api";
 
 function Register() {
   const [role, setRole] = useState("student");
@@ -20,16 +20,12 @@ function Register() {
     setError(""); // Clear previous errors
 
     try {
-      // 1. Send data to your Node.js backend
-      const response = await axios.post("http://localhost:5000/api/auth/register", {
-        name,
-        email,
-        password,
-        role,
-      });
+      const userData = await authAPI.register({ name, email, password, role });
 
-      // 2. Get the token and user data back
-      const userData = response.data;
+      if (!userData.token) {
+        setError("Registration failed: no token received from server.");
+        return;
+      }
 
       // 3. Save the VIP wristband (token) in the browser
       localStorage.setItem("token", userData.token);
@@ -42,8 +38,11 @@ function Register() {
         navigate("/teacher");
       }
     } catch (err) {
-      // Show error if email is already taken, etc.
-      setError(err.response?.data?.message || "An error occurred during registration.");
+      if (err.message?.includes("fetch") || err.message?.includes("Failed")) {
+        setError("Cannot reach backend. Start it with: cd backend && npm run dev");
+      } else {
+        setError(err.message || "Registration failed.");
+      }
     }
   };
 
