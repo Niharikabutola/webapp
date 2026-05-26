@@ -10,10 +10,10 @@
 }
 
 /* Hover */
-.input-box:hover {
+.input-box {
   transition: 0.4s ease-in-out;
   box-shadow: 1px 1px 15px 1px #b3aeeb,
-              -1px -1px 20px 1px #9888f5;
+              -1px -1px 20px 1px #9d8ef3;
 }
 
 /* Form row (2 column desktop) */
@@ -93,3 +93,6 @@
     padding: 12px;
   }
 }
+
+
+

@@ -1,0 +1,77 @@
+Year,Subject,Chapter,Questions,Time_required,Importance,Priority
+2021,General Aptitude,Verbal & Critical Reasoning,4,20,0.0615,0.0031
+2021,General Aptitude,Quantitative Aptitude,5,40,0.0769,0.0019
+2021,General Aptitude,Spatial Aptitude,1,15,0.0154,0.0010
+2021,Engineering Mathematics,Linear Algebra,2,25,0.0308,0.0012
+2021,Engineering Mathematics,Calculus,1,25,0.0154,0.0006
+2021,Engineering Mathematics,Probability & Statistics,2,35,0.0308,0.0009
+2021,Discrete Mathematics,Mathematical Logic,3,20,0.0462,0.0023
+2021,Discrete Mathematics,Set Theory & Algebra,2,20,0.0308,0.0015
+2021,Discrete Mathematics,Combinatorics & Graph Theory,3,30,0.0462,0.0015
+2021,Digital Logic,Combinational & Sequential Circuits,4,35,0.0615,0.0018
+2021,COA,Pipelining & Hazards,3,25,0.0462,0.0018
+2021,COA,Memory Hierarchy & Cache,2,25,0.0308,0.0012
+2021,Programming & Data Structures,C Programming & Pointers,5,30,0.0769,0.0026
+2021,Programming & Data Structures,Trees & Heaps,3,25,0.0462,0.0018
+2021,Algorithms,Graph Algorithms,4,30,0.0615,0.0021
+2021,TOC,Regular Languages & Finite Automata,4,30,0.0615,0.0021
+2021,Compiler Design,Parsing & SDT,3,25,0.0462,0.0018
+2021,Operating Systems,CPU Scheduling & Sync,4,20,0.0615,0.0031
+2021,Operating Systems,Memory Management,2,20,0.0308,0.0015
+2021,DBMS,SQL & Normalization,3,15,0.0462,0.0031
+2021,Computer Networks,Routing & IP Addressing,4,25,0.0615,0.0025
+2022,General Aptitude,Verbal & Critical Reasoning,3,20,0.0462,0.0023
+2022,General Aptitude,Quantitative Aptitude,5,40,0.0769,0.0019
+2022,General Aptitude,Spatial Aptitude,2,15,0.0308,0.0021
+2022,Engineering Mathematics,Linear Algebra,3,25,0.0462,0.0018
+2022,Engineering Mathematics,Probability & Statistics,2,35,0.0308,0.0009
+2022,Discrete Mathematics,Mathematical Logic,2,20,0.0308,0.0015
+2022,Discrete Mathematics,Combinatorics & Graph Theory,4,30,0.0615,0.0021
+2022,Digital Logic,Boolean Algebra & K-Maps,3,15,0.0462,0.0031
+2022,COA,Memory Hierarchy & Cache,5,25,0.0769,0.0031
+2022,Programming & Data Structures,Trees & Heaps,6,25,0.0923,0.0037
+2022,Algorithms,Asymptotic Analysis,4,25,0.0615,0.0025
+2022,TOC,Context-Free & PDA,4,25,0.0615,0.0025
+2022,Operating Systems,Paging & Deadlocks,6,20,0.0923,0.0046
+2022,DBMS,SQL & Transactions,5,15,0.0769,0.0051
+2022,Computer Networks,Transport & App Layer,7,20,0.1077,0.0054
+2023,General Aptitude,Quantitative Aptitude,7,40,0.1077,0.0027
+2023,Engineering Mathematics,Calculus,3,25,0.0462,0.0018
+2023,Discrete Mathematics,Graph Theory,5,30,0.0769,0.0026
+2023,Digital Logic,Sequential Circuits,6,35,0.0923,0.0026
+2023,COA,Pipelining & ALU,5,25,0.0769,0.0031
+2023,Programming & Data Structures,C & Recursion,6,30,0.0923,0.0031
+2023,Algorithms,Sorting & Searching,4,25,0.0615,0.0025
+2023,TOC,Turing Machines & Decidability,6,20,0.0923,0.0046
+2023,Operating Systems,Memory Management,6,20,0.0923,0.0046
+2023,DBMS,Normalization,3,15,0.0462,0.0031
+2023,Computer Networks,Fragmentation & Routing,5,25,0.0769,0.0031
+2024,General Aptitude,Verbal & Spatial,4,20,0.0615,0.0031
+2024,General Aptitude,Quantitative Aptitude,6,40,0.0923,0.0023
+2024,Engineering Mathematics,Linear Algebra,3,25,0.0462,0.0018
+2024,Discrete Mathematics,Mathematical Logic,5,20,0.0769,0.0038
+2024,Digital Logic,Counters & Circuits,4,35,0.0615,0.0018
+2024,COA,Instruction Formats,6,20,0.0923,0.0046
+2024,Programming & Data Structures,C Pointers,5,30,0.0769,0.0026
+2024,Algorithms,Greedy & DP,5,25,0.0769,0.0031
+2024,TOC,Regular & CFG,5,30,0.0769,0.0026
+2024,Compiler Design,Code Optimization,5,25,0.0769,0.0031
+2024,Operating Systems,Process Sync,6,20,0.0923,0.0046
+2024,DBMS,SQL & Indexing,5,15,0.0769,0.0051
+2024,Computer Networks,Network Layer,6,25,0.0923,0.0037
+2025,General Aptitude,Verbal & Reasoning,2,20,0.0308,0.0015
+2025,General Aptitude,Quantitative Aptitude,5,40,0.0769,0.0019
+2025,General Aptitude,Spatial & Puzzles,3,25,0.0462,0.0018
+2025,Engineering Mathematics,Linear Algebra,3,25,0.0462,0.0018
+2025,Engineering Mathematics,Calculus & Prob,3,30,0.0462,0.0015
+2025,Discrete Mathematics,Logic & Relations,2,20,0.0308,0.0015
+2025,Discrete Mathematics,Graph Theory,2,30,0.0308,0.0010
+2025,Digital Logic,Circuits & K-Maps,3,25,0.0462,0.0018
+2025,COA,Pipelining & Memory,6,25,0.0923,0.0037
+2025,Programming & Data Structures,C & Trees,7,30,0.1077,0.0036
+2025,Algorithms,Searching & Graphs,6,30,0.0923,0.0031
+2025,TOC,FA & Decidability,5,25,0.0769,0.0031
+2025,Compiler Design,Parsing & SDT,4,25,0.0615,0.0025
+2025,Operating Systems,Virtual Memory & SRTF,4,20,0.0615,0.0031
+2025,DBMS,Transactions & SQL,5,15,0.0769,0.0051
+2025,Computer Networks,Routing & TCP,7,25,0.1077,0.0043
